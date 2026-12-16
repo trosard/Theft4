@@ -32,7 +32,11 @@ class Theft4BootstrapInput final : public rex::system::IInputSystem {
     return status;
   }
 
-  void Shutdown() override { driver_.reset(); }
+  void Shutdown() override {
+    theft4_touch_publish_rumble(0, 0);
+    theft4_touch_reset_context();
+    driver_.reset();
+  }
 
   rex::X_RESULT GetCapabilities(
       uint32_t user_index, uint32_t flags,
@@ -86,6 +90,10 @@ class Theft4BootstrapInput final : public rex::system::IInputSystem {
   rex::X_RESULT SetState(
       uint32_t user_index,
       rex::input::X_INPUT_VIBRATION* vibration) override {
+    if (user_index == 0 && vibration) {
+      theft4_touch_publish_rumble(vibration->left_motor_speed,
+                                  vibration->right_motor_speed);
+    }
     if (driver_) {
       const X_RESULT result = driver_->SetState(user_index, vibration);
       if (result != X_ERROR_DEVICE_NOT_CONNECTED) return result;

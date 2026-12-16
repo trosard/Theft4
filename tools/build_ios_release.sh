@@ -48,12 +48,16 @@ required_libraries=(
   libspirv-cross.a
   libSPIRV-Tools.a
 )
-for library in $required_libraries; do
-  if [[ ! -f "$library_dir/$library" ]]; then
-    print -u2 "Missing iPhoneOS ARM64 dependency: $library_dir/$library"
-    exit 66
-  fi
-done
+if [[ "${THEFT4_RENDERER:-metal}" == "vulkan" ]]; then
+  for library in $required_libraries; do
+    if [[ ! -f "$library_dir/$library" ]]; then
+      print -u2 "Missing iPhoneOS ARM64 dependency for Vulkan build: $library_dir/$library"
+      exit 66
+    fi
+  done
+elif [[ ! -f "$library_dir/libMoltenVK.a" ]]; then
+  print "Direct Metal build: XeniOS MoltenVK archives not found; using self-contained Vulkan stub."
+fi
 
 plist_string_value() {
   local key="$1"

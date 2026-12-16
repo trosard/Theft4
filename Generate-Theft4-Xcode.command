@@ -47,18 +47,24 @@ required_graphics_libs=(
 missing_graphics=0
 for library_name in "${required_graphics_libs[@]}"; do
   if [[ ! -f "$xenios_lib_dir/$library_name" ]]; then
-    print -u2 "Missing graphics archive: $xenios_lib_dir/$library_name"
+    if [[ "${THEFT4_RENDERER:-metal}" == "vulkan" ]]; then
+      print -u2 "Missing graphics archive: $xenios_lib_dir/$library_name"
+    fi
     missing_graphics=1
   fi
 done
 
 if (( missing_graphics )); then
-  print -u2 ""
-  print -u2 "The current bring-up uses public MoltenVK archives built by XeniOS."
-  print -u2 "Build the XeniOS iOS reference checkout first, or set"
-  print -u2 "THEFT4_MOLTENVK_IOS_LIB_DIR to a directory containing the five archives above."
-  print -u2 "See docs/IOS_RELEASE_BUILD.md (graphics dependency prerequisite)."
-  exit 1
+  if [[ "${THEFT4_RENDERER:-metal}" == "vulkan" ]]; then
+    print -u2 ""
+    print -u2 "Vulkan comparison builds use public MoltenVK archives built by XeniOS."
+    print -u2 "Build the XeniOS iOS reference checkout first, or set"
+    print -u2 "THEFT4_MOLTENVK_IOS_LIB_DIR to a directory containing the five archives above."
+    print -u2 "See docs/IOS_RELEASE_BUILD.md (graphics dependency prerequisite)."
+    exit 1
+  else
+    print "Direct Metal build: XeniOS MoltenVK archives not found; using self-contained Vulkan stub."
+  fi
 fi
 
 team_id="${1:-${THEFT4_DEVELOPMENT_TEAM:-}}"

@@ -1,9 +1,11 @@
 #import <UIKit/UIKit.h>
 #import "Theft4LauncherView.h"
 #import "Theft4FrameTimeView.h"
+#import "Theft4TouchControls.h"
 
 @interface PreviewController : UIViewController
 @property(nonatomic) Theft4LauncherView *launcher;
+@property(nonatomic) Theft4TouchControls *touchControls;
 @end
 @implementation PreviewController
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
@@ -36,6 +38,25 @@
     [self.launcher refreshConfigurationSummary];
     [self.launcher.startButton addTarget:self action:@selector(retire)
         forControlEvents:UIControlEventTouchUpInside];
+    [self.launcher.customizeTouchButton addTarget:self action:@selector(openTouchPreviewEditor)
+        forControlEvents:UIControlEventTouchUpInside];
+    self.touchControls = [Theft4TouchControls new];
+    self.touchControls.translatesAutoresizingMaskIntoConstraints = NO;
+    __weak PreviewController *weakSelf = self;
+    self.touchControls.onFinishEditing = ^{
+        PreviewController *strong = weakSelf;
+        if (!strong) return;
+        strong.touchControls.active = NO;
+        strong.launcher.userInteractionEnabled = YES;
+        strong.launcher.alpha = 1.0;
+    };
+    [self.view addSubview:self.touchControls];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.touchControls.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.touchControls.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.touchControls.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.touchControls.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+    ]];
     NSArray *toggles = @[self.launcher.enhancedOutput,self.launcher.fsrBoost,
         self.launcher.anisotropicFiltering,self.launcher.showFPS,self.launcher.showControls,
         self.launcher.motionBlur];
@@ -50,6 +71,12 @@
     if (sender == self.launcher.fsrBoost && self.launcher.fsrBoost.on) self.launcher.enhancedOutput.on = YES;
     if (sender == self.launcher.enhancedOutput && !self.launcher.enhancedOutput.on) self.launcher.fsrBoost.on = NO;
     [self.launcher refreshConfigurationSummary];
+}
+- (void)openTouchPreviewEditor {
+    self.launcher.userInteractionEnabled = NO;
+    self.launcher.alpha = 0.22;
+    self.touchControls.active = YES;
+    self.touchControls.editingLayout = YES;
 }
 - (void)retire {
     [self.launcher retireScene];
@@ -90,6 +117,29 @@
         }
     }
     if ([args containsObject:@"--retire"]) [self retire];
+    if ([args containsObject:@"--preview-touch-onfoot"] ||
+        [args containsObject:@"--preview-touch-driving"] ||
+        [args containsObject:@"--preview-touch-phone"] ||
+        [args containsObject:@"--preview-touch-editor"]) {
+        [self.launcher retireScene];
+        self.launcher.userInteractionEnabled = NO;
+        self.launcher.alpha = 0.25;
+        self.touchControls.active = YES;
+        if ([args containsObject:@"--preview-touch-driving"]) {
+            self.touchControls.modeOverride = Theft4TouchModeOverrideDriving;
+            self.touchControls.steeringStyle = Theft4SteeringStyleWheel;
+            self.touchControls.previewThrottleRatio = 0.65;
+            self.touchControls.previewWheelAngle = -0.28;
+        } else {
+            self.touchControls.modeOverride = Theft4TouchModeOverrideOnFoot;
+        }
+        if ([args containsObject:@"--preview-touch-phone"]) {
+            self.touchControls.phoneDrawerOpen = YES;
+        }
+        if ([args containsObject:@"--preview-touch-editor"]) {
+            self.touchControls.editingLayout = YES;
+        }
+    }
     if ([args containsObject:@"--frame-time-preview"]) {
         [self.launcher retireScene];
         theft4_frame_time_snapshot snapshot = {0};

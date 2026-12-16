@@ -218,6 +218,7 @@ if(THEFT4_ENABLE_GAME_STARTUP)
             "${THEFT4_GTA4_RECOMP_SOURCE_ROOT}/gta4_native_hooks.cpp"
             # Strong stage wrappers must be in this force-loaded archive.
             "${THEFT4_GTA4_RECOMP_SOURCE_ROOT}/gta4_physics_hooks.cpp"
+            bridge/theft4_touch_context_hooks.cpp
             bridge/theft4_motion_blur.cpp
             "${THEFT4_GTA4_NATIVE_SHADER_CACHE_ROOT}/shader/shader_cache.cpp"
             "${THEFT4_GTA4_NATIVE_SMOLV_ROOT}/smolv.cpp")
@@ -261,6 +262,7 @@ if(THEFT4_ENABLE_GAME_STARTUP)
         endif()
         target_compile_definitions(theft4_gta4_native_compile PRIVATE
             REX_HAS_VULKAN=1
+            THEFT4_IOS_TOUCH_BRIDGE=1
             REXGLUE_BUILD_CONFIG="$<CONFIG>"
             GTA4_NATIVE_FONT_ASSET_ROOT="${THEFT4_NATIVE_FONT_ASSET_ROOT}")
         target_compile_features(theft4_gta4_native_compile PRIVATE cxx_std_23)
@@ -512,6 +514,16 @@ if(THEFT4_ENABLE_GAME_STARTUP)
         # setBorderColorMVK: to be missing at runtime.
         target_link_options(theft4_core_bridge INTERFACE
             "LINKER:-force_load,${THEFT4_XENIOS_IOS_LIB_DIR}/libMoltenVK.a")
+    else()
+        target_sources(theft4_core_bridge PRIVATE
+            bridge/theft4_vulkan_ios_stub.cpp)
+        target_include_directories(theft4_core_bridge PRIVATE
+            "${CMAKE_SOURCE_DIR}/glue/rexglue-sdk-main/thirdparty/vulkan-headers/include"
+            "${CMAKE_SOURCE_DIR}/glue/rexglue-sdk-main/thirdparty/vulkan-memory-allocator/include"
+            "${CMAKE_SOURCE_DIR}/glue/rexglue-sdk-main/thirdparty/glslang"
+            "${CMAKE_SOURCE_DIR}/glue/rexglue-sdk-main/thirdparty/renderdoc")
+        target_compile_definitions(theft4_core_bridge PRIVATE
+            REX_HAS_VULKAN=1)
     endif()
 endif()
 
@@ -552,7 +564,7 @@ set_source_files_properties("${THEFT4_ASSET_CATALOG}" PROPERTIES
     MACOSX_PACKAGE_LOCATION Resources)
 target_link_libraries(Theft4 PRIVATE theft4_core_bridge
     "-framework UIKit" "-framework Metal" "-framework QuartzCore" "-framework SceneKit" "-framework CoreGraphics"
-    "-framework GameController" "-framework CoreHaptics"
+    "-framework GameController" "-framework CoreHaptics" "-framework CoreMotion"
     "-framework AVFoundation" "-framework AudioToolbox"
     "-framework UniformTypeIdentifiers")
 target_link_options(Theft4 PRIVATE "LINKER:-dead_strip")

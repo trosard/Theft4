@@ -545,6 +545,8 @@ static BOOL Theft4InstallSaveExport(NSURL *selected, NSURL *support, NSURL *docu
     UIDocumentPickerViewController *_saveImportPicker;
     BOOL _saveTransferBusy;
     Theft4TouchControls *_touchControls;
+    BOOL _touchControlsUserPinned;
+    BOOL _touchPreviewEditing;
     BOOL _gamePresentation;
     BOOL _launcherDuringGame;
     BOOL _legacyIPadProfile;
@@ -724,6 +726,12 @@ static void bootEvent(void *context, const char *event) {
     [NSNotificationCenter.defaultCenter addObserver:self
         selector:@selector(performanceProfileChanged:)
         name:NSProcessInfoPerformanceProfileDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(gameControllerAvailabilityChanged:)
+        name:GCControllerDidConnectNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(gameControllerAvailabilityChanged:)
+        name:GCControllerDidDisconnectNotification object:nil];
     self.controllerUserInteractionEnabled = YES;
     _legacyIPadProfile = configureDeviceProfile();
     const char *deviceProfile = getenv("THEFT4_DEVICE_PROFILE") ?: "";
@@ -733,7 +741,14 @@ static void bootEvent(void *context, const char *event) {
         @"Theft4ShowCPUUsage": @NO,
         @"Theft4ShowFPS": @NO,
         @"Theft4ShowFrameTime": @NO,
-        @"Theft4ShowTouchControls": @NO,
+        @"Theft4ShowTouchControls": @YES,
+        @"Theft4TouchHaptics": @YES,
+        @"Theft4TouchGyroAim": @NO,
+        @"Theft4TouchDynamicStick": @YES,
+        @"Theft4TouchSteeringStyle": @0,
+        @"Theft4TouchModeOverride": @0,
+        @"Theft4TouchScale": @1.0,
+        @"Theft4TouchOpacity": @0.82,
         @"Theft4AnisotropicFiltering": @(!_legacyIPadProfile),
         @"Theft4EnhancedOutput1080p": @(!_legacyIPadProfile),
         @"Theft4ExperimentalFSRBoost": @NO,
@@ -872,9 +887,11 @@ static void bootEvent(void *context, const char *event) {
     _downloadLogButton = _bringupOverlay.downloadLogButton;
     [_downloadLogButton addTarget:self action:@selector(downloadLatestLogCapture)
                  forControlEvents:UIControlEventTouchUpInside];
-    NSArray *toggles = @[_showCPUUsage,_showFrameTime,_showFPS,_showControls,_anisotropicFiltering,_enhancedOutput,_fsrBoost,
+    NSArray *toggles = @[_showCPUUsage,_showFrameTime,_showFPS,_showControls,_bringupOverlay.touchHaptics,
+                         _bringupOverlay.gyroAim,_anisotropicFiltering,_enhancedOutput,_fsrBoost,
                          _motionBlur,_depthOfField];
-    NSArray *keys = @[@"Theft4ShowCPUUsage",@"Theft4ShowFrameTime",@"Theft4ShowFPS",@"Theft4ShowTouchControls",@"Theft4AnisotropicFiltering",
+    NSArray *keys = @[@"Theft4ShowCPUUsage",@"Theft4ShowFrameTime",@"Theft4ShowFPS",@"Theft4ShowTouchControls",
+                      @"Theft4TouchHaptics",@"Theft4TouchGyroAim",@"Theft4AnisotropicFiltering",
                       @"Theft4EnhancedOutput1080p",@"Theft4ExperimentalFSRBoost",@"Theft4MotionBlur",
                       @"Theft4DepthOfField"];
     for (NSUInteger i=0;i<toggles.count;++i) {
@@ -882,6 +899,12 @@ static void bootEvent(void *context, const char *event) {
         toggle.on = [NSUserDefaults.standardUserDefaults boolForKey:keys[i]];
         [toggle addTarget:self action:@selector(displaySettingsChanged:) forControlEvents:UIControlEventValueChanged];
     }
+    _bringupOverlay.steeringStyle.selectedSegmentIndex = MAX(0, MIN(3,
+        [NSUserDefaults.standardUserDefaults integerForKey:@"Theft4TouchSteeringStyle"]));
+    [_bringupOverlay.steeringStyle addTarget:self action:@selector(displaySettingsChanged:)
+        forControlEvents:UIControlEventValueChanged];
+    [_bringupOverlay.customizeTouchButton addTarget:self action:@selector(openTouchLayoutEditor)
+        forControlEvents:UIControlEventTouchUpInside];
     [self resetAutomaticCaptureForNewSession];
     [_performanceCapture addTarget:self action:@selector(displaySettingsChanged:)
                  forControlEvents:UIControlEventValueChanged];
@@ -959,6 +982,22 @@ static void bootEvent(void *context, const char *event) {
     [_bringupOverlay refreshConfigurationSummary];
     _touchControls = [Theft4TouchControls new];
     _touchControls.translatesAutoresizingMaskIntoConstraints = NO;
+    __weak Theft4ViewController *weakTouchOwner = self;
+    _touchControls.onFinishEditing = ^{
+        Theft4ViewController *strong = weakTouchOwner;
+        if (!strong) return;
+        strong->_bringupOverlay.steeringStyle.selectedSegmentIndex = strong->_touchControls.steeringStyle;
+        if (strong->_touchPreviewEditing) {
+            strong->_touchPreviewEditing = NO;
+            strong->_touchControls.active = NO;
+            strong->_bringupOverlay.userInteractionEnabled = YES;
+            strong->_bringupOverlay.alpha = 1.0;
+        }
+    };
+    _touchControls.onPauseMenuRequested = ^{
+        Theft4ViewController *strong = weakTouchOwner;
+        if (strong) [strong showInGameMenu:nil];
+    };
     [self.view addSubview:_touchControls];
     [NSLayoutConstraint activateConstraints:@[
         [_touchControls.topAnchor constraintEqualToAnchor:self.view.topAnchor],
@@ -2044,6 +2083,10 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     [NSUserDefaults.standardUserDefaults setBool:_showCPUUsage.on forKey:@"Theft4ShowCPUUsage"];
     [NSUserDefaults.standardUserDefaults setBool:_showFPS.on forKey:@"Theft4ShowFPS"];
     [NSUserDefaults.standardUserDefaults setBool:_showControls.on forKey:@"Theft4ShowTouchControls"];
+    [NSUserDefaults.standardUserDefaults setBool:_bringupOverlay.touchHaptics.on forKey:@"Theft4TouchHaptics"];
+    [NSUserDefaults.standardUserDefaults setBool:_bringupOverlay.gyroAim.on forKey:@"Theft4TouchGyroAim"];
+    [NSUserDefaults.standardUserDefaults setInteger:_bringupOverlay.steeringStyle.selectedSegmentIndex
+        forKey:@"Theft4TouchSteeringStyle"];
     [NSUserDefaults.standardUserDefaults setBool:_anisotropicFiltering.on
         forKey:@"Theft4AnisotropicFiltering"];
     [NSUserDefaults.standardUserDefaults setBool:_enhancedOutput.on
@@ -2051,9 +2094,33 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     _fpsLabel.hidden = !_gamePresentation || _launcherDuringGame || !_showFPS.on;
     [NSUserDefaults.standardUserDefaults setBool:_showFrameTime.on forKey:@"Theft4ShowFrameTime"];
     [self updateFrameTimeHUD];
-    _touchControls.active = _gamePresentation && !_launcherDuringGame && _showControls.on;
+    [_touchControls reloadPreferencesFromDefaults];
+    _touchControls.active = _gamePresentation && !_launcherDuringGame && [self shouldDisplayTouchControls];
     _fpsLastFrames = theft4_frame_counter_published_frames();
     _fpsLastTime = CACurrentMediaTime();
+}
+
+- (BOOL)shouldDisplayTouchControls {
+    return _showControls.on && (_touchControlsUserPinned || GCController.controllers.count == 0);
+}
+
+- (void)gameControllerAvailabilityChanged:(NSNotification *)note {
+    (void)note;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_gamePresentation && !self->_launcherDuringGame && self->_sceneActive) {
+            self->_touchControls.active = [self shouldDisplayTouchControls];
+        }
+    });
+}
+
+- (void)openTouchLayoutEditor {
+    if (_gamePresentation) return;
+    _touchPreviewEditing = YES;
+    _bringupOverlay.userInteractionEnabled = NO;
+    _bringupOverlay.alpha = 0.25;
+    [_touchControls reloadPreferencesFromDefaults];
+    _touchControls.active = YES;
+    _touchControls.editingLayout = YES;
 }
 
 - (void)applyFrameSpeedGraphicsChoices {
@@ -2497,14 +2564,14 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     _fpsLabel.hidden = !_showFPS.on;
     // The System switch records publication times with low overhead. The
     // sampled CPU/GPU pass profiler is requested separately by double-tap.
-    _touchControls.active = _showControls.on &&
+    _touchControls.active = [self shouldDisplayTouchControls] &&
         self.view.window.windowScene.activationState == UISceneActivationStateForegroundActive;
     [self updateFrameTimeHUD];
     [self record:@"ui.game_presentation_mode"];
 }
 
 - (void)showInGameMenu:(UITapGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateRecognized || !_gamePresentation ||
+    if ((gesture && gesture.state != UIGestureRecognizerStateRecognized) || !_gamePresentation ||
         _launcherDuringGame || self.presentedViewController) return;
     // The recognizer cancels the three touches after recognition; release any
     // virtual buttons that may have been pressed while the tap was forming.
@@ -2512,13 +2579,27 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"GAME MENU"
         message:@"Returning to the main menu ends this game session and closes Theft4. Reopen the app to change any graphics setting before a fresh launch. Save your progress first."
         preferredStyle:UIAlertControllerStyleAlert];
-    NSString *controlsTitle = _showControls.on ? @"Hide On-Screen Controls" : @"Show On-Screen Controls";
+    NSString *controlsTitle = _touchControls.active ? @"Hide On-Screen Controls" : @"Show On-Screen Controls";
     [menu addAction:[UIAlertAction actionWithTitle:controlsTitle style:UIAlertActionStyleDefault
         handler:^(__unused UIAlertAction *action) {
-            self->_showControls.on = !self->_showControls.on;
+            self->_showControls.on = !self->_touchControls.active;
+            self->_touchControlsUserPinned = self->_showControls.on;
             [self displaySettingsChanged:self->_showControls];
-            self->_touchControls.active = self->_sceneActive && self->_showControls.on;
-            [self record:self->_showControls.on ? @"ui.touch_controls_shown" : @"ui.touch_controls_hidden"];
+            self->_touchControls.active = self->_sceneActive && [self shouldDisplayTouchControls];
+            [self record:self->_touchControls.active ? @"ui.touch_controls_shown" : @"ui.touch_controls_hidden"];
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Customize Touch Layout" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            self->_showControls.on = YES;
+            self->_touchControlsUserPinned = YES;
+            self->_touchControls.active = YES;
+            self->_touchControls.editingLayout = YES;
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Switch Steering Style" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            NSInteger next = (self->_bringupOverlay.steeringStyle.selectedSegmentIndex + 1) % 4;
+            self->_bringupOverlay.steeringStyle.selectedSegmentIndex = next;
+            [self displaySettingsChanged:self->_bringupOverlay.steeringStyle];
         }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Quit Game · Reopen to Main Menu"
         style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
@@ -2565,7 +2646,7 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     _bringupOverlay.alpha = 0.0;
     [_bringupOverlay setActive:NO];
     _fpsLabel.hidden = !_showFPS.on;
-    _touchControls.active = _sceneActive && _showControls.on;
+    _touchControls.active = _sceneActive && [self shouldDisplayTouchControls];
     [self updateFrameTimeHUD];
     [self record:@"ui.resume_from_launcher"];
 }

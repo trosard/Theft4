@@ -1,5 +1,8 @@
 #include "gta4_gameplay_mods.h"
 #include "gta4_init.h"
+#ifdef THEFT4_IOS_TOUCH_BRIDGE
+#include "theft4_touch_input.h"
+#endif
 #include <rex/system/kernel_state.h>
 #include <atomic>
 #include <bit>
@@ -125,6 +128,13 @@ void ConfigureGameplay(bool god_mode, bool unlimited_ammo) noexcept {
   options.store((god_mode ? kGod : 0) | (unlimited_ammo ? kAmmo : 0), std::memory_order_relaxed);
 }
 void BeforePhysics(uint8_t* base) {
+#ifdef THEFT4_IOS_TOUCH_BRIDGE
+  bool menu_active = false;
+  if (Span(base, 0x82BFA13C, 4)) {
+    menu_active = Read(base, 0x82BFA13C) != 0;
+  }
+  theft4_touch_notify_world_tick(menu_active ? 1 : 0);
+#endif
   const unsigned enabled = Enabled();
   if (enabled) Apply(base, Player(base), enabled);
 }

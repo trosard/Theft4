@@ -239,15 +239,17 @@ static UISegmentedControl *ChoiceControl(NSArray<NSString *> *items, NSString *i
     _showFrameTime = [UISwitch new];
     _showFPS = [UISwitch new];
     _showControls = [UISwitch new];
+    _touchHaptics = [UISwitch new];
+    _gyroAim = [UISwitch new];
     _anisotropicFiltering = [UISwitch new];
     _enhancedOutput = [UISwitch new];
     _fsrBoost = [UISwitch new];
     _motionBlur = [UISwitch new];
     _depthOfField = [UISwitch new];
     NSArray<UISwitch *> *switches = @[_showCPUUsage, _showFrameTime, _showFPS, _showControls,
-        _anisotropicFiltering, _enhancedOutput, _fsrBoost, _motionBlur, _depthOfField];
+        _touchHaptics, _gyroAim, _anisotropicFiltering, _enhancedOutput, _fsrBoost, _motionBlur, _depthOfField];
     NSArray<NSString *> *identifiers = @[@"showCPUUsage", @"showFrameTime", @"showFPS", @"showTouchControls",
-        @"anisotropicFiltering", @"enhancedOutput1080p", @"fsrBoost", @"motionBlur",
+        @"touchHaptics", @"gyroAim", @"anisotropicFiltering", @"enhancedOutput1080p", @"fsrBoost", @"motionBlur",
         @"depthOfField"];
     for (NSUInteger i = 0; i < switches.count; ++i) {
         switches[i].onTintColor = Ink(0xB6884D);
@@ -374,11 +376,20 @@ static UISegmentedControl *ChoiceControl(NSArray<NSString *> *items, NSString *i
     }
     _graphics = Column(graphicsRows, 20);
 
+    _steeringStyle = ChoiceControl(@[@"Wheel", @"Arrows", @"Stick", @"Tilt"], @"steeringStyle",
+        @"Vehicle steering style", @"Choose how touch controls steer vehicles.");
+    _customizeTouchButton = Action(@"CUSTOMIZE TOUCH HUD", NO);
+    _customizeTouchButton.accessibilityIdentifier = @"settings.customizeTouchHUD";
+
     _interfacePage = Column(@[
         [self setting:@"CPU / THREAD GRAPH" detail:@"Compact device-core and game-thread activity. Updates once per second; included in long captures while enabled." toggle:_showCPUUsage],
         [self setting:@"FRAME COUNTER" detail:@"Unique game frames in the top-right corner." toggle:_showFPS],
         [self setting:@"FRAME-TIME GRAPH" detail:@"Frame delivery against the 33.3 ms target. Double-tap for a short detailed profile. Hold to mark a lag spike or stop and save a long capture." toggle:_showFrameTime],
-        [self setting:@"TOUCH CONTROLS" detail:@"Physical controllers continue to work when the overlay is hidden." toggle:_showControls],
+        [self setting:@"TOUCH CONTROLS" detail:@"Context-aware on-foot, vehicle, and phone overlay. Hides automatically when a hardware controller connects." toggle:_showControls],
+        [self choice:@"VEHICLE STEERING" detail:@"Virtual wheel, left/right paddles, analog stick, or device tilt steering." control:_steeringStyle],
+        [self setting:@"TOUCH HAPTICS" detail:@"Tactile feedback on button presses and Xbox controller vibration events." toggle:_touchHaptics],
+        [self setting:@"GYRO FINE AIM" detail:@"Tilt gently while holding Aim (LT) on foot for precision aiming." toggle:_gyroAim],
+        _customizeTouchButton,
         Copy(@"A connected controller can move focus through this launcher. Use the D-pad or left stick to navigate and A to select.", 12, NO)
     ], 20);
 
@@ -863,13 +874,15 @@ static UISegmentedControl *ChoiceControl(NSArray<NSString *> *items, NSString *i
         const BOOL native = _renderResolution.selectedSegmentIndex == 4;
         _fsrUpscaling.enabled = !native;
         if (native) _fsrUpscaling.on = NO;
-        UIScreen *screen = self.window.screen ?: UIScreen.mainScreen;
+        CGFloat displayScale = self.window.windowScene.screen.nativeScale;
+        if (displayScale <= 0.0) displayScale = self.traitCollection.displayScale;
+        if (displayScale <= 0.0) displayScale = 2.0;
         const char *deviceProfile = getenv("THEFT4_DEVICE_PROFILE") ?: "";
         const BOOL fixed1080Output = strcmp(deviceProfile, "a19") == 0 ||
             strcmp(deviceProfile, "iphone-6gb") == 0 ||
             strcmp(deviceProfile, "legacy-ipad") == 0;
-        const uint32_t fullWidth = (uint32_t)floor(self.bounds.size.width * screen.nativeScale);
-        const uint32_t fullHeight = (uint32_t)floor(self.bounds.size.height * screen.nativeScale);
+        const uint32_t fullWidth = (uint32_t)floor(self.bounds.size.width * displayScale);
+        const uint32_t fullHeight = (uint32_t)floor(self.bounds.size.height * displayScale);
         uint32_t units = MIN(fullWidth / 16, fullHeight / 9);
         if (!units) units = 1;
         const uint32_t nativeWidth = _nativeAspect.on ? fullWidth : units * 16;
